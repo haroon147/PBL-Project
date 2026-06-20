@@ -1,44 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Save } from 'lucide-react';
+import { Save, CheckCircle2, Clock } from 'lucide-react';
 import toast from 'react-hot-toast';
-import axios from 'axios';
-
-interface AssignedSubject {
-  _id: string;
-  name: string;
-  createdBy: {
-    _id: string;
-    name: string;
-  };
-  evaluationStartDate: string;
-  evaluationEndDate: string;
-  isOpen: boolean;
-}
-
-interface Student {
-  _id: string;
-  sapId: string;
-  name: string;
-  email: string;
-  projectTitle: string;
-}
-
-interface EvaluationMeasure {
-  _id: string;
-  name: string;
-  description: string;
-  percentage: number;
-}
-
-interface StudentEvaluation {
-  student: string;
-  measures: {
-    measure: string;
-    score: number;
-    maxScore: number;
-  }[];
-  totalScore: number;
-}
+import { SkeletonTableRows } from '../../ui/Skeleton';
+import * as teacherService from '../../../api/teacherService';
+import type { AssignedSubject, EvaluationMeasure, Student, StudentEvaluation } from '../../../types';
 
 const EvaluateStudents: React.FC = () => {
   const [subjects, setSubjects] = useState<AssignedSubject[]>([]);
@@ -57,7 +22,7 @@ const EvaluateStudents: React.FC = () => {
     const fetchSubjects = async () => {
       try {
         setLoading(true);
-        const res = await axios.get('/api/teacher/subjects');
+        const res = await teacherService.getAssignedSubjects();
         setSubjects(res.data);
         if (res.data.length > 0) {
           setSelectedSubject(res.data[0]._id);
@@ -84,9 +49,9 @@ const EvaluateStudents: React.FC = () => {
         setAccessError('');
 
         const [studentsRes, measuresRes, evaluationsRes] = await Promise.all([
-          axios.get(`/api/teacher/assigned-students/${selectedSubject}`),
-          axios.get(`/api/teacher/subjects/${selectedSubject}/evaluation-measures`),
-          axios.get(`/api/teacher/evaluations/${selectedSubject}`),
+          teacherService.getAssignedStudents(selectedSubject),
+          teacherService.getSubjectMeasures(selectedSubject),
+          teacherService.getMyEvaluations(selectedSubject),
         ]);
 
         setStudents(studentsRes.data);
@@ -167,7 +132,7 @@ const EvaluateStudents: React.FC = () => {
 
       const results = await Promise.allSettled(
         evaluations.map((evaluation) =>
-          axios.post('/api/teacher/evaluations', {
+          teacherService.submitEvaluation({
             studentId: evaluation.student,
             subjectId: selectedSubject,
             measures: evaluation.measures,
@@ -217,7 +182,7 @@ const EvaluateStudents: React.FC = () => {
           <select
             value={selectedSubject}
             onChange={handleSubjectChange}
-            className="w-full md:w-64 rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full md:w-64 rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
             disabled={loading || subjects.length === 0}
           >
             {subjects.length === 0 && (
@@ -230,31 +195,45 @@ const EvaluateStudents: React.FC = () => {
             ))}
           </select>
           {currentSubject && (
-            <p className="text-xs text-gray-500 mt-1">
-              Evaluation window: {new Date(currentSubject.evaluationStartDate).toLocaleDateString()} - {new Date(currentSubject.evaluationEndDate).toLocaleDateString()}
-              {!currentSubject.isOpen && ' (not currently open)'}
-            </p>
+            <div className="flex items-center gap-2 mt-2 animate-fadeIn">
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-colors ${
+                  currentSubject.isOpen
+                    ? 'bg-green-100 text-green-700'
+                    : 'bg-gray-100 text-gray-600'
+                }`}
+              >
+                {currentSubject.isOpen ? <CheckCircle2 size={12} /> : <Clock size={12} />}
+                {currentSubject.isOpen ? 'Open for evaluation' : 'Not currently open'}
+              </span>
+              <p className="text-xs text-gray-500">
+                {new Date(currentSubject.evaluationStartDate).toLocaleDateString()} - {new Date(currentSubject.evaluationEndDate).toLocaleDateString()}
+              </p>
+            </div>
           )}
         </div>
 
         {/* Evaluation Table */}
         {loading ? (
-          <div className="text-center py-8">
-            <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-500 mx-auto"></div>
-            <p className="mt-3 text-gray-600">Loading evaluation data...</p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200">
+              <tbody className="bg-white divide-y divide-gray-200">
+                <SkeletonTableRows columns={4} rows={5} />
+              </tbody>
+            </table>
           </div>
         ) : subjects.length === 0 ? (
-          <div className="bg-yellow-50 p-4 rounded-md border border-yellow-200">
+          <div className="bg-yellow-50 p-4 rounded-md border border-yellow-200 animate-fadeIn">
             <p className="text-yellow-700">
               You haven't been assigned by an admin to evaluate any subject yet.
             </p>
           </div>
         ) : accessError ? (
-          <div className="bg-yellow-50 p-4 rounded-md border border-yellow-200">
+          <div className="bg-yellow-50 p-4 rounded-md border border-yellow-200 animate-fadeIn">
             <p className="text-yellow-700">{accessError}</p>
           </div>
         ) : students.length === 0 || measures.length === 0 ? (
-          <div className="bg-yellow-50 p-4 rounded-md border border-yellow-200">
+          <div className="bg-yellow-50 p-4 rounded-md border border-yellow-200 animate-fadeIn">
             <p className="text-yellow-700">
               {students.length === 0
                 ? 'No students found for this subject yet.'
@@ -286,7 +265,7 @@ const EvaluateStudents: React.FC = () => {
                     if (!student) return null;
 
                     return (
-                      <tr key={student._id} className="hover:bg-gray-50">
+                      <tr key={student._id} className="hover:bg-gray-50 transition-colors">
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="text-sm font-medium text-gray-900">{student.name}</div>
                           <div className="text-sm text-gray-500">{student.sapId}</div>
@@ -305,7 +284,11 @@ const EvaluateStudents: React.FC = () => {
                                 min="0"
                                 max={measure.percentage}
                                 disabled={currentSubject ? !currentSubject.isOpen : false}
-                                className="w-16 rounded-md border border-gray-300 p-1 text-center disabled:bg-gray-100"
+                                className={`w-16 rounded-md border p-1 text-center transition-colors disabled:bg-gray-100 ${
+                                  measureEval.score > 0
+                                    ? 'border-green-300 bg-green-50 focus:ring-green-500 focus:border-green-500'
+                                    : 'border-gray-300 focus:ring-blue-500 focus:border-blue-500'
+                                }`}
                               />
                               <span className="text-xs text-gray-500 ml-1">/ {measure.percentage}</span>
                             </td>
@@ -313,7 +296,13 @@ const EvaluateStudents: React.FC = () => {
                         })}
 
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <div className="text-sm font-medium text-gray-900">
+                          <div
+                            className={`text-sm font-semibold transition-colors ${
+                              evaluation.totalScore >= 90 ? 'text-green-600' :
+                              evaluation.totalScore >= 70 ? 'text-blue-600' :
+                              evaluation.totalScore >= 50 ? 'text-yellow-600' : 'text-gray-900'
+                            }`}
+                          >
                             {evaluation.totalScore} / 100
                           </div>
                         </td>
@@ -329,7 +318,7 @@ const EvaluateStudents: React.FC = () => {
               <button
                 onClick={handleSaveEvaluations}
                 disabled={saveLoading || (currentSubject ? !currentSubject.isOpen : false)}
-                className="px-4 py-2 bg-green-600 text-white rounded-md flex items-center hover:bg-green-700 transition-colors disabled:bg-green-400"
+                className="px-4 py-2 bg-green-600 text-white rounded-md flex items-center hover:bg-green-700 hover:shadow-md transition-all active:scale-95 disabled:bg-green-400"
               >
                 {saveLoading ? (
                   <>

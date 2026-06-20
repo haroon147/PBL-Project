@@ -1,29 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Download, Filter, RefreshCw, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
-import axios from 'axios';
 import * as XLSX from 'xlsx';
-
-interface SubjectReport {
-  subject: {
-    _id: string;
-    name: string;
-  };
-  teacher: {
-    _id: string;
-    name: string;
-  };
-  totalStudents: number;
-  evaluatedStudents: number;
-  averageScore: number;
-  gradeDistribution: {
-    A: number;
-    B: number;
-    C: number;
-    D: number;
-    F: number;
-  };
-}
+import { SkeletonTableRows } from '../../ui/Skeleton';
+import * as reportService from '../../../api/reportService';
+import type { SubjectReport } from '../../../types';
 
 const Reports: React.FC = () => {
   const [reports, setReports] = useState<SubjectReport[]>([]);
@@ -48,7 +29,7 @@ const Reports: React.FC = () => {
   const fetchReports = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('/api/reports');
+      const res = await reportService.getReports();
       setReports(res.data);
     } catch (error) {
       toast.error('Failed to load reports');
@@ -165,7 +146,7 @@ const Reports: React.FC = () => {
                 name="teacherName"
                 value={filters.teacherName}
                 onChange={handleFilterChange}
-                className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
                 placeholder="Search by teacher name"
               />
             </div>
@@ -182,7 +163,7 @@ const Reports: React.FC = () => {
                 onChange={handleFilterChange}
                 min="0"
                 max="100"
-                className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
                 placeholder="e.g., 70"
               />
             </div>
@@ -196,7 +177,7 @@ const Reports: React.FC = () => {
                 name="completionStatus"
                 value={filters.completionStatus}
                 onChange={handleFilterChange}
-                className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
               >
                 <option value="all">All</option>
                 <option value="complete">Complete</option>
@@ -208,9 +189,9 @@ const Reports: React.FC = () => {
           <div className="flex justify-end mt-4">
             <button
               onClick={resetFilters}
-              className="px-3 py-1 flex items-center text-sm text-gray-600 hover:text-gray-900"
+              className="group px-3 py-1 flex items-center text-sm text-gray-600 hover:text-gray-900 transition-colors active:scale-95"
             >
-              <RefreshCw size={14} className="mr-1" />
+              <RefreshCw size={14} className="mr-1 transition-transform group-active:-rotate-180" />
               Reset Filters
             </button>
           </div>
@@ -221,7 +202,7 @@ const Reports: React.FC = () => {
           <button
             onClick={handleDownloadReports}
             disabled={loading || filteredReports.length === 0}
-            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 transition-colors disabled:bg-blue-400"
+            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 hover:shadow-md transition-all active:scale-95 disabled:bg-blue-400"
           >
             <Download size={16} className="mr-2" />
             Download Reports
@@ -230,12 +211,15 @@ const Reports: React.FC = () => {
 
         {/* Reports Table */}
         {loading ? (
-          <div className="text-center py-8">
-            <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-500 mx-auto"></div>
-            <p className="mt-3 text-gray-600">Loading reports...</p>
+          <div className="overflow-x-auto">
+            <table className="min-w-full divide-y divide-gray-200">
+              <tbody className="bg-white divide-y divide-gray-200">
+                <SkeletonTableRows columns={6} rows={5} />
+              </tbody>
+            </table>
           </div>
         ) : filteredReports.length === 0 ? (
-          <div className="bg-gray-50 p-6 rounded-md text-center">
+          <div className="bg-gray-50 p-6 rounded-md text-center animate-fadeIn">
             <FileText size={40} className="mx-auto text-gray-400 mb-2" />
             <p className="text-gray-600">No reports found matching your filters.</p>
             {reports.length > 0 && (
@@ -269,7 +253,7 @@ const Reports: React.FC = () => {
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
                 {filteredReports.map((report) => (
-                  <tr key={report.subject._id} className="hover:bg-gray-50">
+                  <tr key={report.subject._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
                       {report.subject.name}
                     </td>
@@ -278,9 +262,9 @@ const Reports: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex items-center">
-                        <div className="w-full bg-gray-200 rounded-full h-2.5 mr-2 w-24">
-                          <div 
-                            className="bg-blue-600 h-2.5 rounded-full" 
+                        <div className="bg-gray-200 rounded-full h-2.5 mr-2 w-24">
+                          <div
+                            className="bg-blue-600 h-2.5 rounded-full transition-all duration-700 ease-out"
                             style={{ width: `${getCompletionPercentage(report)}%` }}
                           ></div>
                         </div>
@@ -304,19 +288,19 @@ const Reports: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <div className="flex space-x-1">
-                        <span className="bg-green-100 text-green-800 text-xs font-medium px-2 py-0.5 rounded">
+                        <span className="bg-green-100 text-green-800 text-xs font-medium px-2 py-0.5 rounded transition-transform hover:scale-110">
                           A: {report.gradeDistribution.A}
                         </span>
-                        <span className="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-0.5 rounded">
+                        <span className="bg-blue-100 text-blue-800 text-xs font-medium px-2 py-0.5 rounded transition-transform hover:scale-110">
                           B: {report.gradeDistribution.B}
                         </span>
-                        <span className="bg-yellow-100 text-yellow-800 text-xs font-medium px-2 py-0.5 rounded">
+                        <span className="bg-yellow-100 text-yellow-800 text-xs font-medium px-2 py-0.5 rounded transition-transform hover:scale-110">
                           C: {report.gradeDistribution.C}
                         </span>
-                        <span className="bg-orange-100 text-orange-800 text-xs font-medium px-2 py-0.5 rounded">
+                        <span className="bg-orange-100 text-orange-800 text-xs font-medium px-2 py-0.5 rounded transition-transform hover:scale-110">
                           D: {report.gradeDistribution.D}
                         </span>
-                        <span className="bg-red-100 text-red-800 text-xs font-medium px-2 py-0.5 rounded">
+                        <span className="bg-red-100 text-red-800 text-xs font-medium px-2 py-0.5 rounded transition-transform hover:scale-110">
                           F: {report.gradeDistribution.F}
                         </span>
                       </div>

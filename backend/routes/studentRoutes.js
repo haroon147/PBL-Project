@@ -47,11 +47,11 @@ router.post(
       throw new Error("Only the subject creator can add students to this subject");
     }
 
-    // Check if student already exists
-    const existingStudent = await Student.findOne({ sapId });
+    // Check if this student is already enrolled in this subject
+    const existingStudent = await Student.findOne({ sapId, subject: subjectId });
     if (existingStudent) {
       res.status(400);
-      throw new Error("Student with this SAP ID already exists");
+      throw new Error("Student with this SAP ID is already enrolled in this subject");
     }
 
     const student = await Student.create({
@@ -109,9 +109,9 @@ router.post(
         continue;
       }
 
-      const existingStudent = await Student.findOne({ sapId: row.sapId });
+      const existingStudent = await Student.findOne({ sapId: row.sapId, subject: subjectId });
       if (existingStudent) {
-        errors.push(`Row ${rowNumber}: Student with SAP ID ${row.sapId} already exists`);
+        errors.push(`Row ${rowNumber}: Student with SAP ID ${row.sapId} is already enrolled in this subject`);
         continue;
       }
 

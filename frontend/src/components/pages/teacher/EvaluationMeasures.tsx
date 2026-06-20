@@ -1,29 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Save, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
-import axios from 'axios';
-import { useAuth } from '../../../context/AuthContext';
-
-interface Subject {
-  _id: string;
-  name: string;
-  createdBy: {
-    _id: string;
-    name: string;
-  };
-}
-
-interface EvaluationMeasure {
-  _id?: string;
-  name: string;
-  description: string;
-  percentage: number;
-  subject: string;
-}
+import { SkeletonTableRows } from '../../ui/Skeleton';
+import * as evaluationMeasureService from '../../../api/evaluationMeasureService';
+import { useOwnedSubjects } from '../../../hooks/useOwnedSubjects';
+import type { EvaluationMeasure } from '../../../types';
 
 const EvaluationMeasures: React.FC = () => {
-  const { user } = useAuth();
-  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const { subjects, loading: subjectsLoading } = useOwnedSubjects();
   const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [measures, setMeasures] = useState<EvaluationMeasure[]>([]);
   const [newMeasure, setNewMeasure] = useState<Omit<EvaluationMeasure, '_id' | 'subject'>>({
@@ -35,27 +19,14 @@ const EvaluationMeasures: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [isValid, setIsValid] = useState(false);
 
-  // Load subjects this teacher created (only the creator sets evaluation measures)
+  // Once owned subjects load, default to the first one
   useEffect(() => {
-    const fetchSubjects = async () => {
-      try {
-        setLoading(true);
-        const res = await axios.get('/api/subjects');
-        const ownSubjects = res.data.filter((s: Subject) => s.createdBy?._id === user?._id);
-        setSubjects(ownSubjects);
-        if (ownSubjects.length > 0) {
-          setSelectedSubject(ownSubjects[0]._id);
-          fetchMeasures(ownSubjects[0]._id);
-        }
-      } catch (error) {
-        toast.error('Failed to load subjects');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSubjects();
-  }, [user]);
+    if (subjects.length > 0 && !selectedSubject) {
+      setSelectedSubject(subjects[0]._id);
+      fetchMeasures(subjects[0]._id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjects]);
 
   // Calculate total percentage whenever measures change
   useEffect(() => {
@@ -67,7 +38,7 @@ const EvaluationMeasures: React.FC = () => {
   const fetchMeasures = async (subjectId: string) => {
     try {
       setLoading(true);
-      const res = await axios.get(`/api/evaluation-measures/subject/${subjectId}`);
+      const res = await evaluationMeasureService.getMeasures(subjectId);
       setMeasures(res.data);
     } catch (error) {
       toast.error('Failed to load evaluation measures');
@@ -134,9 +105,7 @@ const EvaluationMeasures: React.FC = () => {
 
     try {
       setLoading(true);
-      await axios.post(`/api/evaluation-measures/subject/${selectedSubject}`, {
-        measures
-      });
+      await evaluationMeasureService.saveMeasures(selectedSubject, measures);
       toast.success('Evaluation measures saved successfully');
     } catch (error) {
       toast.error('Failed to save evaluation measures');
@@ -163,8 +132,8 @@ const EvaluationMeasures: React.FC = () => {
           <select
             value={selectedSubject}
             onChange={handleSubjectChange}
-            className="w-full md:w-64 rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
-            disabled={loading || subjects.length === 0}
+            className="w-full md:w-64 rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
+            disabled={subjectsLoading || subjects.length === 0}
           >
             {subjects.length === 0 && (
               <option value="">No subjects available</option>
@@ -190,7 +159,7 @@ const EvaluationMeasures: React.FC = () => {
                 name="name"
                 value={newMeasure.name}
                 onChange={handleInputChange}
-                className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
                 placeholder="e.g., Code Quality"
               />
             </div>
@@ -203,7 +172,7 @@ const EvaluationMeasures: React.FC = () => {
                 name="description"
                 value={newMeasure.description}
                 onChange={handleInputChange}
-                className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
                 placeholder="Brief description"
               />
             </div>
@@ -218,7 +187,7 @@ const EvaluationMeasures: React.FC = () => {
                 onChange={handleInputChange}
                 min="0"
                 max="100"
-                className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
+                className="w-full rounded-md border border-gray-300 p-2 transition-colors focus:ring-blue-500 focus:border-blue-500"
                 placeholder="e.g., 25"
               />
             </div>
@@ -226,7 +195,7 @@ const EvaluationMeasures: React.FC = () => {
           <button
             onClick={handleAddMeasure}
             disabled={!selectedSubject || loading}
-            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 transition-colors disabled:bg-blue-300"
+            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 hover:shadow-md transition-all active:scale-95 disabled:bg-blue-300"
           >
             <Plus size={16} className="mr-2" />
             Add Measure
@@ -235,20 +204,31 @@ const EvaluationMeasures: React.FC = () => {
 
         {/* Measures List */}
         <div className="mb-6">
-          <div className="flex justify-between items-center mb-4">
+          <div className="flex justify-between items-center mb-2">
             <h3 className="text-md font-medium text-gray-700">Evaluation Measures</h3>
             <div className="flex items-center">
-              <span className={`mr-3 text-sm ${isValid ? 'text-green-600' : 'text-red-600'}`}>
+              <span className={`mr-3 text-sm transition-colors ${isValid ? 'text-green-600' : 'text-red-600'}`}>
                 Total: {totalPercentage}%
               </span>
-              {isValid && <Check size={18} className="text-green-600" />}
+              {isValid && <Check size={18} className="text-green-600 animate-scaleIn" />}
             </div>
           </div>
+          <div className="h-2 bg-gray-200 rounded-full overflow-hidden mb-4">
+            <div
+              className={`h-full rounded-full transition-all duration-500 ease-out ${
+                isValid ? 'bg-green-500' : totalPercentage > 100 ? 'bg-red-500' : 'bg-blue-500'
+              }`}
+              style={{ width: `${Math.min(100, totalPercentage)}%` }}
+            ></div>
+          </div>
 
-          {loading ? (
-            <div className="text-center py-4">
-              <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-blue-500 mx-auto"></div>
-              <p className="mt-2 text-sm text-gray-500">Loading measures...</p>
+          {loading || subjectsLoading ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-200">
+                <tbody className="bg-white divide-y divide-gray-200">
+                  <SkeletonTableRows columns={4} rows={3} />
+                </tbody>
+              </table>
             </div>
           ) : measures.length === 0 ? (
             <div className="bg-gray-50 rounded-md p-6 text-center">
@@ -276,7 +256,7 @@ const EvaluationMeasures: React.FC = () => {
                 </thead>
                 <tbody className="bg-white divide-y divide-gray-200">
                   {measures.map((measure, index) => (
-                    <tr key={index} className="hover:bg-gray-50">
+                    <tr key={index} className="hover:bg-gray-50 transition-colors animate-fadeIn">
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                         {measure.name}
                       </td>
@@ -289,7 +269,7 @@ const EvaluationMeasures: React.FC = () => {
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <button
                           onClick={() => handleDeleteMeasure(index)}
-                          className="text-red-600 hover:text-red-900"
+                          className="text-red-600 hover:text-red-900 transition-transform hover:scale-110 inline-block"
                         >
                           <Trash2 size={16} />
                         </button>
@@ -307,7 +287,7 @@ const EvaluationMeasures: React.FC = () => {
           <button
             onClick={handleSaveAll}
             disabled={!isValid || loading || measures.length === 0}
-            className="px-4 py-2 bg-green-600 text-white rounded-md flex items-center hover:bg-green-700 transition-colors disabled:bg-green-300"
+            className="px-4 py-2 bg-green-600 text-white rounded-md flex items-center hover:bg-green-700 hover:shadow-md transition-all active:scale-95 disabled:bg-green-300"
           >
             <Save size={16} className="mr-2" />
             {loading ? 'Saving...' : 'Save All Measures'}

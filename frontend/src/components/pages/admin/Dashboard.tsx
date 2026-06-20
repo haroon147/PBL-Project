@@ -3,27 +3,24 @@ import { Users, BookOpen, FileCheck, Clock } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { Chart as ChartJS, ArcElement, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
-import axios from 'axios';
+import AnimatedCounter from '../../ui/AnimatedCounter';
+import { SkeletonCard } from '../../ui/Skeleton';
+import * as adminService from '../../../api/adminService';
+import type { AdminDashboardStats } from '../../../types';
 
 // Register ChartJS components
 ChartJS.register(ArcElement, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
-interface AdminStats {
-  teachers: number;
-  subjects: number;
-  completedProjects: number;
-  ongoingProjects: number;
-  totalStudents: number;
-}
-
 const AdminDashboard: React.FC = () => {
   const { user } = useAuth();
-  const [stats, setStats] = useState<AdminStats>({
+  const [stats, setStats] = useState<AdminDashboardStats>({
     teachers: 0,
     subjects: 0,
     completedProjects: 0,
     ongoingProjects: 0,
-    totalStudents: 0
+    draftProjects: 0,
+    totalStudents: 0,
+    evaluations: 0
   });
   const [loading, setLoading] = useState(true);
 
@@ -31,7 +28,7 @@ const AdminDashboard: React.FC = () => {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
-        const statsRes = await axios.get('/api/admin/dashboard');
+        const statsRes = await adminService.getDashboard();
         setStats(statsRes.data);
       } catch (error) {
         console.error('Failed to fetch dashboard data', error);
@@ -135,7 +132,7 @@ const AdminDashboard: React.FC = () => {
   return (
     <div>
       {/* Welcome Banner */}
-      <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-lg shadow-md p-6 text-white mb-6">
+      <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-lg shadow-md p-6 text-white mb-6 animate-fadeIn">
         <h1 className="text-2xl font-bold">Welcome back, {user?.name || 'Admin'}!</h1>
         <p className="mt-2 opacity-90">
           Here's an overview of the Project-Based Learning system.
@@ -143,23 +140,29 @@ const AdminDashboard: React.FC = () => {
       </div>
 
       {loading ? (
-        <div className="flex justify-center items-center h-64">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <SkeletonCard key={i} />
+          ))}
         </div>
       ) : (
         <>
           {/* Stat Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
             {statCards.map((card, index) => (
-              <div key={index} className="bg-white p-6 rounded-lg shadow-sm border border-gray-100">
+              <div
+                key={index}
+                className="bg-white p-6 rounded-lg shadow-sm border border-gray-100 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 animate-fadeIn"
+                style={{ animationDelay: `${index * 60}ms`, animationFillMode: 'backwards' }}
+              >
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-gray-500">{card.title}</p>
                     <p className={`text-2xl font-semibold mt-1 ${card.textColor}`}>
-                      {card.value}
+                      <AnimatedCounter value={card.value} />
                     </p>
                   </div>
-                  <div className={`p-3 rounded-full ${card.bgColor}`}>
+                  <div className={`p-3 rounded-full ${card.bgColor} transition-transform duration-200 hover:scale-110`}>
                     {card.icon}
                   </div>
                 </div>
@@ -168,18 +171,18 @@ const AdminDashboard: React.FC = () => {
           </div>
 
           {/* Total Students Card */}
-          <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100 mb-6">
+          <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100 mb-6 transition-shadow hover:shadow-md">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-500">Total Students</p>
                 <p className="text-3xl font-semibold mt-1 text-gray-800">
-                  {stats.totalStudents}
+                  <AnimatedCounter value={stats.totalStudents} />
                 </p>
               </div>
               <div className="flex-1 ml-10">
                 <div className="h-4 bg-gray-200 rounded-full overflow-hidden">
-                  <div 
-                    className="h-full bg-blue-600 rounded-full" 
+                  <div
+                    className="h-full bg-blue-600 rounded-full transition-all duration-1000 ease-out"
                     style={{ width: `${Math.min(100, (stats.totalStudents / 200) * 100)}%` }}
                   ></div>
                 </div>
@@ -193,7 +196,7 @@ const AdminDashboard: React.FC = () => {
           {/* Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
             {/* Project Status Chart */}
-            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100">
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100 transition-shadow hover:shadow-md">
               <h2 className="text-lg font-medium text-gray-800 mb-4">Project Status</h2>
               <div className="h-64 flex items-center justify-center">
                 <Doughnut 
@@ -211,7 +214,7 @@ const AdminDashboard: React.FC = () => {
             </div>
 
             {/* Teacher Performance Chart */}
-            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100">
+            <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100 transition-shadow hover:shadow-md">
               <h2 className="text-lg font-medium text-gray-800 mb-4">Teacher Performance</h2>
               <div className="h-64">
                 <Bar 
@@ -241,7 +244,7 @@ const AdminDashboard: React.FC = () => {
           </div>
 
           {/* Subject Distribution */}
-          <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100">
+          <div className="bg-white p-6 rounded-lg shadow-sm border border-gray-100 transition-shadow hover:shadow-md">
             <h2 className="text-lg font-medium text-gray-800 mb-4">Subject Distribution</h2>
             <div className="h-64">
               <Bar 

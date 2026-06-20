@@ -2,63 +2,38 @@ import React, { useState, useEffect } from 'react';
 import { UploadCloud, Trash2, Download, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as XLSX from 'xlsx';
-import axios from 'axios';
-import { useAuth } from '../../../context/AuthContext';
-
-interface Student {
-  _id?: string;
-  sapId: string;
-  name: string;
-  email: string;
-  projectTitle: string;
-  subject?: string;
-}
-
-interface Subject {
-  _id: string;
-  name: string;
-  createdBy: {
-    _id: string;
-    name: string;
-  };
-}
+import ConfirmModal from '../../ui/ConfirmModal';
+import { SkeletonTableRows } from '../../ui/Skeleton';
+import * as subjectService from '../../../api/subjectService';
+import * as studentService from '../../../api/studentService';
+import { useOwnedSubjects } from '../../../hooks/useOwnedSubjects';
+import type { Student } from '../../../types';
 
 const StudentManagement: React.FC = () => {
-  const { user } = useAuth();
+  const { subjects, setSubjects, loading: subjectsLoading } = useOwnedSubjects();
   const [students, setStudents] = useState<Student[]>([]);
-  const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<string>('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newSubject, setNewSubject] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploadLoading, setUploadLoading] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  // Load subjects this teacher created (only the creator manages its student list)
+  // Once owned subjects load, default to the first one
   useEffect(() => {
-    const fetchSubjects = async () => {
-      try {
-        setLoading(true);
-        const res = await axios.get('/api/subjects');
-        const ownSubjects = res.data.filter((s: Subject) => s.createdBy?._id === user?._id);
-        setSubjects(ownSubjects);
-        if (ownSubjects.length > 0) {
-          setSelectedSubject(ownSubjects[0]._id);
-          fetchStudents(ownSubjects[0]._id);
-        }
-      } catch (error) {
-        toast.error('Failed to load subjects');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSubjects();
-  }, [user]);
+    if (subjects.length > 0 && !selectedSubject) {
+      setSelectedSubject(subjects[0]._id);
+      fetchStudents(subjects[0]._id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjects]);
 
   const fetchStudents = async (subjectId: string) => {
     try {
       setLoading(true);
-      const res = await axios.get(`/api/students/subject/${subjectId}`);
+      const res = await studentService.getStudentsBySubject(subjectId);
       setStudents(res.data);
     } catch (error) {
       toast.error('Failed to load students');
@@ -81,7 +56,7 @@ const StudentManagement: React.FC = () => {
 
     try {
       setLoading(true);
-      const res = await axios.post('/api/subjects', { name: newSubject });
+      const res = await subjectService.createSubject(newSubject);
       setSubjects([...subjects, res.data]);
       setSelectedSubject(res.data._id);
       setNewSubject('');
@@ -94,19 +69,16 @@ const StudentManagement: React.FC = () => {
     }
   };
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const processFile = async (file: File) => {
     if (!selectedSubject) {
       toast.error('Please select or create a subject first');
       return;
     }
 
-    const file = e.target.files?.[0];
-    if (!file) return;
-
     try {
       setUploadLoading(true);
       const data = await readExcel(file);
-      
+
       if (!data || data.length === 0) {
         toast.error('No data found in the Excel file');
         return;
@@ -115,24 +87,14 @@ const StudentManagement: React.FC = () => {
       // Validate data structure
       const requiredColumns = ['sapId', 'name', 'email', 'projectTitle'];
       const firstRow = data[0];
-      
+
       const missingColumns = requiredColumns.filter(col => !(col in firstRow));
       if (missingColumns.length > 0) {
         toast.error(`Missing required columns: ${missingColumns.join(', ')}`);
         return;
       }
 
-      // Add subject ID to each student
-      const studentsWithSubject = data.map(student => ({
-        ...student,
-        subject: selectedSubject
-      }));
-
-      // Upload to server
-      const res = await axios.post('/api/students/bulk', {
-        students: studentsWithSubject,
-        subjectId: selectedSubject
-      });
+      const res = await studentService.bulkCreateStudents(selectedSubject, data);
 
       fetchStudents(selectedSubject);
       toast.success(`${res.data.added} students added successfully`);
@@ -140,9 +102,30 @@ const StudentManagement: React.FC = () => {
       toast.error('Failed to upload students');
     } finally {
       setUploadLoading(false);
-      // Reset file input
-      e.target.value = '';
     }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) await processFile(file);
+    e.target.value = '';
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragActive(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) await processFile(file);
   };
 
   const readExcel = (file: File): Promise<any[]> => {
@@ -165,13 +148,19 @@ const StudentManagement: React.FC = () => {
     });
   };
 
-  const handleDeleteStudent = async (studentId: string) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+
     try {
-      await axios.delete(`/api/students/${studentId}`);
-      setStudents(students.filter(student => student._id !== studentId));
+      setDeleting(true);
+      await studentService.deleteStudent(deleteTarget._id);
+      setStudents(students.filter(student => student._id !== deleteTarget._id));
       toast.success('Student removed successfully');
+      setDeleteTarget(null);
     } catch (error) {
       toast.error('Failed to delete student');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -210,7 +199,7 @@ const StudentManagement: React.FC = () => {
               value={selectedSubject}
               onChange={handleSubjectChange}
               className="w-full rounded-md border border-gray-300 p-2 focus:ring-blue-500 focus:border-blue-500"
-              disabled={loading || subjects.length === 0}
+              disabled={subjectsLoading || subjects.length === 0}
             >
               {subjects.length === 0 && (
                 <option value="">No subjects available</option>
@@ -225,7 +214,7 @@ const StudentManagement: React.FC = () => {
           
           <button
             onClick={() => setIsModalOpen(true)}
-            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 transition-colors mt-4 md:mt-0"
+            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 hover:shadow-md transition-all active:scale-95 mt-4 md:mt-0"
           >
             <Plus size={16} className="mr-2" />
             New Subject
@@ -234,13 +223,30 @@ const StudentManagement: React.FC = () => {
 
         {/* Excel Upload */}
         <div className="mb-8">
-          <div className="border-dashed border-2 border-gray-300 rounded-lg p-6 flex flex-col items-center justify-center bg-gray-50">
-            <UploadCloud className="h-12 w-12 text-gray-400 mb-4" />
-            <p className="mb-2 text-sm text-gray-700">Upload student data from Excel</p>
+          <div
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`border-dashed border-2 rounded-lg p-6 flex flex-col items-center justify-center transition-colors duration-200 ${
+              dragActive ? 'border-blue-500 bg-blue-50' : 'border-gray-300 bg-gray-50'
+            }`}
+          >
+            <UploadCloud
+              className={`h-12 w-12 mb-4 transition-all duration-200 ${
+                dragActive ? 'text-blue-500 scale-110' : 'text-gray-400'
+              }`}
+            />
+            <p className="mb-2 text-sm text-gray-700">
+              {dragActive ? 'Drop the file to upload' : 'Drag & drop or upload student data from Excel'}
+            </p>
             <div className="flex flex-col sm:flex-row gap-3">
-              <label className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 cursor-pointer transition-colors">
+              <label className="px-4 py-2 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 hover:shadow-md cursor-pointer transition-all active:scale-95">
                 <span className="flex items-center">
-                  <UploadCloud size={16} className="mr-2" />
+                  {uploadLoading ? (
+                    <span className="mr-2 h-4 w-4 border-2 border-white/60 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <UploadCloud size={16} className="mr-2" />
+                  )}
                   {uploadLoading ? 'Uploading...' : 'Select Excel File'}
                 </span>
                 <input
@@ -251,10 +257,10 @@ const StudentManagement: React.FC = () => {
                   disabled={uploadLoading || !selectedSubject}
                 />
               </label>
-              
+
               <button
                 onClick={handleDownloadTemplate}
-                className="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded hover:bg-gray-200 transition-colors flex items-center"
+                className="px-4 py-2 bg-gray-100 text-gray-700 text-sm rounded hover:bg-gray-200 transition-all active:scale-95 flex items-center"
               >
                 <Download size={16} className="mr-2" />
                 Download Template
@@ -286,12 +292,8 @@ const StudentManagement: React.FC = () => {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {loading ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-4 text-center text-sm text-gray-500">
-                    Loading students...
-                  </td>
-                </tr>
+              {loading || subjectsLoading ? (
+                <SkeletonTableRows columns={5} />
               ) : students.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-6 py-4 text-center text-sm text-gray-500">
@@ -300,7 +302,7 @@ const StudentManagement: React.FC = () => {
                 </tr>
               ) : (
                 students.map((student) => (
-                  <tr key={student._id} className="hover:bg-gray-50">
+                  <tr key={student._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                       {student.sapId}
                     </td>
@@ -315,8 +317,8 @@ const StudentManagement: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                       <button
-                        onClick={() => handleDeleteStudent(student._id!)}
-                        className="text-red-600 hover:text-red-900"
+                        onClick={() => setDeleteTarget(student)}
+                        className="text-red-600 hover:text-red-900 transition-transform hover:scale-110 inline-block"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -333,11 +335,11 @@ const StudentManagement: React.FC = () => {
       {isModalOpen && (
         <div className="fixed z-50 inset-0 overflow-y-auto">
           <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <div className="fixed inset-0 transition-opacity" aria-hidden="true">
+            <div className="fixed inset-0 transition-opacity animate-fadeIn" aria-hidden="true">
               <div className="absolute inset-0 bg-gray-500 opacity-75" onClick={() => setIsModalOpen(false)}></div>
             </div>
 
-            <div className="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full">
+            <div className="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full animate-scaleIn">
               <div className="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
                 <div className="sm:flex sm:items-start">
                   <div className="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left w-full">
@@ -347,7 +349,7 @@ const StudentManagement: React.FC = () => {
                       </h3>
                       <button
                         onClick={() => setIsModalOpen(false)}
-                        className="text-gray-400 hover:text-gray-500"
+                        className="text-gray-400 hover:text-gray-500 transition-colors"
                       >
                         <X size={20} />
                       </button>
@@ -359,7 +361,7 @@ const StudentManagement: React.FC = () => {
                       <input
                         type="text"
                         id="subject"
-                        className="mt-1 block w-full rounded-md border border-gray-300 py-2 px-3 focus:border-blue-500 focus:ring-blue-500"
+                        className="mt-1 block w-full rounded-md border border-gray-300 py-2 px-3 transition-colors focus:border-blue-500 focus:ring-blue-500"
                         value={newSubject}
                         onChange={(e) => setNewSubject(e.target.value)}
                         placeholder="e.g., Web Development"
@@ -371,7 +373,7 @@ const StudentManagement: React.FC = () => {
               <div className="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse">
                 <button
                   type="button"
-                  className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:ml-3 sm:w-auto sm:text-sm"
+                  className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:ml-3 sm:w-auto sm:text-sm transition-all active:scale-95"
                   onClick={handleCreateSubject}
                   disabled={loading}
                 >
@@ -379,7 +381,7 @@ const StudentManagement: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  className="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm"
+                  className="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm transition-all active:scale-95"
                   onClick={() => setIsModalOpen(false)}
                 >
                   Cancel
@@ -389,6 +391,16 @@ const StudentManagement: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={!!deleteTarget}
+        title="Delete student"
+        message={`Remove ${deleteTarget?.name} from this subject? This cannot be undone.`}
+        confirmLabel="Delete"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

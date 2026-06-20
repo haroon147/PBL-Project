@@ -3,8 +3,7 @@ import mongoose from 'mongoose';
 const studentSchema = new mongoose.Schema({
   sapId: {
     type: String,
-    required: true,
-    unique: true
+    required: true
   },
   name: {
     type: String,
@@ -37,8 +36,8 @@ const studentSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Index for efficient queries
-studentSchema.index({ subject: 1 });
+// A student (by SAP ID) can be enrolled in multiple subjects, but only once per subject
+studentSchema.index({ sapId: 1, subject: 1 }, { unique: true });
 
 const Student = mongoose.model('Student', studentSchema);
 

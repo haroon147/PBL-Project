@@ -1,14 +1,9 @@
 import React, { createContext, useState, useEffect, useContext } from 'react';
-import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-
-interface User {
-  _id: string;
-  name: string;
-  email: string;
-  role: 'admin' | 'teacher';
-}
+import { setAuthToken } from '../api/client';
+import * as authService from '../api/authService';
+import type { User } from '../types';
 
 interface AuthContextType {
   user: User | null;
@@ -35,22 +30,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  // Configure axios defaults
-  axios.defaults.baseURL = 'http://localhost:5000';
-  console.log('Axios baseURL set to:', axios.defaults.baseURL);
-
   useEffect(() => {
     const loadUser = async () => {
       if (token) {
         try {
-          axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
-          const res = await axios.get('/api/users/profile');
+          setAuthToken(token);
+          const res = await authService.getProfile();
           setUser(res.data);
         } catch (error) {
           localStorage.removeItem('token');
           setToken(null);
           setUser(null);
-          delete axios.defaults.headers.common['Authorization'];
+          setAuthToken(null);
         }
       }
       setLoading(false);
@@ -62,33 +53,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password: string) => {
     try {
       setLoading(true);
-      console.log('Attempting login with:', { email, password: '***' });
-      const res = await axios.post('/api/users/login', { email, password });
-      console.log('Login response:', res.data);
-      
+      const res = await authService.login(email, password);
       const { token: newToken, ...userData } = res.data;
-      
+
       if (newToken) {
         localStorage.setItem('token', newToken);
         setToken(newToken);
         setUser(userData);
-        axios.defaults.headers.common['Authorization'] = `Bearer ${newToken}`;
-        
-        console.log('Login successful, redirecting to:', userData.role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard');
-        
-        // Redirect based on role
-        if (userData.role === 'admin') {
-          navigate('/admin/dashboard');
-        } else {
-          navigate('/teacher/dashboard');
-        }
-        
+        setAuthToken(newToken);
+
+        navigate(userData.role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard');
         toast.success('Login successful!');
       }
     } catch (error: any) {
       const errorMessage = error.response?.data?.message || 'Login failed';
-      console.error('Login error:', error);
-      console.error('Error response:', error.response);
       toast.error(errorMessage);
     } finally {
       setLoading(false);
@@ -99,20 +77,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('token');
     setToken(null);
     setUser(null);
-    delete axios.defaults.headers.common['Authorization'];
+    setAuthToken(null);
     navigate('/login');
     toast.success('Logged out successfully');
   };
 
   return (
-    <AuthContext.Provider 
-      value={{ 
-        user, 
-        token, 
-        loading, 
-        login, 
-        logout, 
-        isAuthenticated: !!user 
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        login,
+        logout,
+        isAuthenticated: !!user
       }}
     >
       {children}

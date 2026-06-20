@@ -1,37 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { UserPlus, Trash2, Check, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import axios from 'axios';
-
-interface TeacherAssignment {
-  teacher: {
-    _id: string;
-    name: string;
-    email: string;
-  };
-  assignedBy: {
-    _id: string;
-    name: string;
-  };
-  evaluationStartDate: string;
-  evaluationEndDate: string;
-}
-
-interface Subject {
-  _id: string;
-  name: string;
-  createdBy: {
-    _id: string;
-    name: string;
-  };
-  assignedTeachers: TeacherAssignment[];
-}
-
-interface Teacher {
-  _id: string;
-  name: string;
-  email: string;
-}
+import ConfirmModal from '../../ui/ConfirmModal';
+import { SkeletonTableRows } from '../../ui/Skeleton';
+import * as adminService from '../../../api/adminService';
+import type { Subject, Teacher, TeacherAssignment } from '../../../types';
 
 const ProjectAssignment: React.FC = () => {
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -50,6 +23,7 @@ const ProjectAssignment: React.FC = () => {
     evaluationStartDate: '',
     evaluationEndDate: ''
   });
+  const [removeTarget, setRemoveTarget] = useState<TeacherAssignment | null>(null);
 
   const selectedSubject = subjects.find(s => s._id === selectedSubjectId);
 
@@ -62,8 +36,8 @@ const ProjectAssignment: React.FC = () => {
       setLoading(true);
 
       const [subjectsRes, teachersRes] = await Promise.all([
-        axios.get('/api/admin/subjects'),
-        axios.get('/api/admin/teachers')
+        adminService.getSubjects(),
+        adminService.getTeachers()
       ]);
 
       setSubjects(subjectsRes.data);
@@ -156,7 +130,7 @@ const ProjectAssignment: React.FC = () => {
 
     try {
       setSaving(true);
-      const res = await axios.post(`/api/admin/subjects/${selectedSubjectId}/assign-teachers`, {
+      const res = await adminService.assignTeachers(selectedSubjectId, {
         teachers: [{ teacherId: newAssignment.teacherId }],
         evaluationStartDate: newAssignment.evaluationStartDate,
         evaluationEndDate: newAssignment.evaluationEndDate
@@ -174,15 +148,15 @@ const ProjectAssignment: React.FC = () => {
     }
   };
 
-  const handleRemoveAssignment = async (teacherId: string) => {
-    if (!selectedSubjectId) return;
-    if (!window.confirm('Remove this evaluator from the subject?')) return;
+  const handleConfirmRemove = async () => {
+    if (!selectedSubjectId || !removeTarget) return;
 
     try {
       setSaving(true);
-      const res = await axios.delete(`/api/admin/subjects/${selectedSubjectId}/teachers/${teacherId}`);
+      const res = await adminService.removeTeacherAssignment(selectedSubjectId, removeTarget.teacher._id);
       setSubjects(subjects.map(s => (s._id === selectedSubjectId ? res.data : s)));
       toast.success('Evaluator removed successfully');
+      setRemoveTarget(null);
     } catch (error) {
       toast.error('Failed to remove evaluator');
     } finally {
@@ -226,7 +200,7 @@ const ProjectAssignment: React.FC = () => {
           <button
             onClick={handleOpenModal}
             disabled={!selectedSubjectId || loading}
-            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 transition-colors disabled:bg-blue-400"
+            className="px-4 py-2 bg-blue-600 text-white rounded-md flex items-center hover:bg-blue-700 hover:shadow-md transition-all active:scale-95 disabled:bg-blue-400"
           >
             <UserPlus size={16} className="mr-2" />
             Assign Evaluator
@@ -251,20 +225,16 @@ const ProjectAssignment: React.FC = () => {
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {loading ? (
-                <tr>
-                  <td colSpan={3} className="px-6 py-4 text-center text-sm text-gray-500">
-                    Loading assignments...
-                  </td>
-                </tr>
-              ) : !selectedSubject || selectedSubject.assignedTeachers.length === 0 ? (
+                <SkeletonTableRows columns={3} />
+              ) : !selectedSubject || (selectedSubject.assignedTeachers ?? []).length === 0 ? (
                 <tr>
                   <td colSpan={3} className="px-6 py-4 text-center text-sm text-gray-500">
                     No evaluators assigned for this subject.
                   </td>
                 </tr>
               ) : (
-                selectedSubject.assignedTeachers.map((assignment) => (
-                  <tr key={assignment.teacher._id} className="hover:bg-gray-50">
+                (selectedSubject.assignedTeachers ?? []).map((assignment) => (
+                  <tr key={assignment.teacher._id} className="hover:bg-gray-50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                       {assignment.teacher.name}
                     </td>
@@ -273,9 +243,9 @@ const ProjectAssignment: React.FC = () => {
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                       <button
-                        onClick={() => handleRemoveAssignment(assignment.teacher._id)}
+                        onClick={() => setRemoveTarget(assignment)}
                         disabled={saving}
-                        className="text-red-600 hover:text-red-900 disabled:text-red-300"
+                        className="text-red-600 hover:text-red-900 disabled:text-red-300 transition-transform hover:scale-110 inline-block"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -292,11 +262,11 @@ const ProjectAssignment: React.FC = () => {
       {isModalOpen && (
         <div className="fixed z-50 inset-0 overflow-y-auto">
           <div className="flex items-center justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-            <div className="fixed inset-0 transition-opacity" aria-hidden="true">
+            <div className="fixed inset-0 transition-opacity animate-fadeIn" aria-hidden="true">
               <div className="absolute inset-0 bg-gray-500 opacity-75" onClick={() => setIsModalOpen(false)}></div>
             </div>
 
-            <div className="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full">
+            <div className="inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full animate-scaleIn">
               <div className="bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
                 <div className="sm:flex sm:items-start">
                   <div className="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left w-full">
@@ -306,7 +276,7 @@ const ProjectAssignment: React.FC = () => {
                       </h3>
                       <button
                         onClick={() => setIsModalOpen(false)}
-                        className="text-gray-400 hover:text-gray-500"
+                        className="text-gray-400 hover:text-gray-500 transition-colors"
                       >
                         <X size={20} />
                       </button>
@@ -319,7 +289,7 @@ const ProjectAssignment: React.FC = () => {
                         <select
                           id="teacherId"
                           name="teacherId"
-                          className={`mt-1 block w-full rounded-md border ${formErrors.teacherId ? 'border-red-300' : 'border-gray-300'} py-2 px-3 focus:border-blue-500 focus:ring-blue-500`}
+                          className={`mt-1 block w-full rounded-md border ${formErrors.teacherId ? 'border-red-300' : 'border-gray-300'} py-2 px-3 transition-colors focus:border-blue-500 focus:ring-blue-500`}
                           value={newAssignment.teacherId}
                           onChange={handleInputChange}
                         >
@@ -343,7 +313,7 @@ const ProjectAssignment: React.FC = () => {
                           type="date"
                           id="evaluationStartDate"
                           name="evaluationStartDate"
-                          className={`mt-1 block w-full rounded-md border ${formErrors.evaluationStartDate ? 'border-red-300' : 'border-gray-300'} py-2 px-3 focus:border-blue-500 focus:ring-blue-500`}
+                          className={`mt-1 block w-full rounded-md border ${formErrors.evaluationStartDate ? 'border-red-300' : 'border-gray-300'} py-2 px-3 transition-colors focus:border-blue-500 focus:ring-blue-500`}
                           value={newAssignment.evaluationStartDate}
                           onChange={handleInputChange}
                         />
@@ -360,7 +330,7 @@ const ProjectAssignment: React.FC = () => {
                           type="date"
                           id="evaluationEndDate"
                           name="evaluationEndDate"
-                          className={`mt-1 block w-full rounded-md border ${formErrors.evaluationEndDate ? 'border-red-300' : 'border-gray-300'} py-2 px-3 focus:border-blue-500 focus:ring-blue-500`}
+                          className={`mt-1 block w-full rounded-md border ${formErrors.evaluationEndDate ? 'border-red-300' : 'border-gray-300'} py-2 px-3 transition-colors focus:border-blue-500 focus:ring-blue-500`}
                           value={newAssignment.evaluationEndDate}
                           onChange={handleInputChange}
                         />
@@ -375,7 +345,7 @@ const ProjectAssignment: React.FC = () => {
               <div className="bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse">
                 <button
                   type="button"
-                  className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:ml-3 sm:w-auto sm:text-sm disabled:bg-blue-400"
+                  className="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:ml-3 sm:w-auto sm:text-sm disabled:bg-blue-400 transition-all active:scale-95"
                   onClick={handleAssignTeacher}
                   disabled={saving}
                 >
@@ -384,7 +354,7 @@ const ProjectAssignment: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  className="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm"
+                  className="mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm transition-all active:scale-95"
                   onClick={() => setIsModalOpen(false)}
                 >
                   Cancel
@@ -394,6 +364,16 @@ const ProjectAssignment: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={!!removeTarget}
+        title="Remove evaluator"
+        message={`Remove ${removeTarget?.teacher.name} as an evaluator for this subject?`}
+        confirmLabel="Remove"
+        loading={saving}
+        onConfirm={handleConfirmRemove}
+        onCancel={() => setRemoveTarget(null)}
+      />
     </div>
   );
 };
